@@ -4264,11 +4264,12 @@
       .cards-grid { grid-template-columns: minmax(0, 1fr); }
     }
     .card-list-toolbar {
-      display: grid;
-      grid-template-columns: max-content minmax(0, 1fr);
+      display: flex;
       align-items: center;
-      gap: 7px;
-      padding: 7px 9px;
+      justify-content: space-between;
+      flex-wrap: nowrap;
+      gap: 6px;
+      padding: 6px 8px;
       margin-bottom: 10px;
       border: 1px solid var(--ios-border);
       border-radius: 14px;
@@ -4277,37 +4278,50 @@
       scrollbar-width: none;
     }
     .card-list-toolbar::-webkit-scrollbar { display: none; }
-    .card-list-toolbar .record-status-tabs { gap: 4px; flex-wrap: nowrap; }
+    .card-list-toolbar .record-status-tabs { gap: 4px; flex-wrap: nowrap; flex: 0 0 auto; }
     .card-list-toolbar .record-status-tab {
       min-height: 29px;
-      padding: 4px 9px;
-      font-size: 10px;
+      height: 29px;
+      padding: 0 9px;
+      font-size: 11px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
     }
     .card-view-controls {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 5px;
-      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex: 0 0 auto;
     }
     .card-list-toolbar .filter-select {
-      width: 100%;
-      min-width: 66px;
+      width: auto;
+      min-width: 0;
       max-width: none;
+      height: 29px;
       min-height: 29px;
-      padding: 4px 6px;
-      border-radius: 9px;
-      font-size: 10px;
+      padding: 0 6px 0 8px;
+      border: 1px solid rgba(60,60,67,.12);
+      border-radius: 18px;
+      background: #fff;
+      color: #636366;
+      font: 600 11px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
+      cursor: pointer;
     }
     @media (max-width: 768px) {
-      .card-list-toolbar { gap: 6px; padding: 6px 7px; }
-      .card-list-toolbar .record-status-tab { padding-inline: 7px; }
-      .card-view-controls { grid-template-columns: repeat(2, minmax(66px, 1fr)); gap: 4px; }
-      .card-list-toolbar .filter-select { padding-inline: 4px; }
+      .card-list-toolbar { gap: 5px; padding: 6px 7px; }
+      .card-list-toolbar .record-status-tab { height: 28px; min-height: 28px; padding: 0 8px; font-size: 10px; }
+      .card-view-controls { gap: 4px; }
+      .card-list-toolbar .filter-select {
+        height: 28px;
+        min-height: 28px;
+        padding: 0 4px 0 7px;
+        font-size: 10px !important;
+      }
     }
     @media (max-width: 350px) {
-      .card-list-toolbar .record-status-tab { padding-inline: 5px; font-size: 9px; }
-      .card-view-controls { grid-template-columns: repeat(2, minmax(60px, 1fr)); }
-      .card-list-toolbar .filter-select { min-width: 60px; font-size: 9px; }
+      .card-list-toolbar .record-status-tab { height: 26px; min-height: 26px; padding: 0 6px; font-size: 9.5px; }
+      .card-list-toolbar .filter-select { height: 26px; min-height: 26px; padding: 0 3px 0 6px; font-size: 9.5px !important; }
     }
     @media (max-width: 800px) and (max-height: 850px) {
       #modal-expense .modal {
