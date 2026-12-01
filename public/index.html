@@ -5307,6 +5307,7 @@
 
         <!-- 6. ACTIONS (Sticky Bottom) -->
         <div class="modal-actions-modern">
+          <button type="button" class="btn-modern-cancel" id="card-delete-btn" style="display:none;color:#dc2626;background:#fef2f2;" onclick="deleteCurrentCard()"><i class="fas fa-trash-alt"></i> Sil</button>
           <button type="button" class="btn-modern-cancel" onclick="closeModal('modal-card')">İptal</button>
           <button type="submit" class="btn-modern-save">
             <i class="fas fa-check-circle"></i> Kart Borcunu Kaydet
@@ -7346,10 +7347,12 @@
     function openCardModal(card = null) {
       document.getElementById('form-card').reset();
       const titleEl = document.getElementById('modal-card-title');
+      const deleteBtn = document.getElementById('card-delete-btn');
       const now = new Date();
 
       if (card) {
         titleEl.textContent = 'Kart Borcunu Düzenle';
+        if (deleteBtn) deleteBtn.style.display = '';
         document.getElementById('card-id').value = card.id;
         document.getElementById('card-name').value = card.card_name;
         document.getElementById('card-bank').value = card.bank_name || '';
@@ -7367,6 +7370,7 @@
         });
       } else {
         titleEl.textContent = 'Kart Borcu Ekle';
+        if (deleteBtn) deleteBtn.style.display = 'none';
         document.getElementById('card-id').value = '';
         document.getElementById('card-period-month').value = now.getMonth() + 1;
         document.getElementById('card-period-year').value = now.getFullYear();
@@ -7525,7 +7529,7 @@
               </div>
             </div>
 
-            <!-- Card Bottom Bar (Paid Switch + Edit / Delete) -->
+            <!-- Card Bottom Bar (Paid Switch + Reorder Handle) -->
             <div class="card-bottom-actions">
               <label class="paid-toggle-box">
                 <span class="toggle-switch">
@@ -7539,12 +7543,6 @@
                 <button type="button" class="btn-action-icon card-reorder-handle" title="Sürükleyerek sırala" aria-label="Kartı sürükleyerek sırala"
                   onpointerdown="startCardReorder(event, ${c.id})" onpointermove="moveCardReorder(event)" onpointerup="finishCardReorder(event)" onpointercancel="finishCardReorder(event)">
                   <i class="fas fa-grip-lines"></i>
-                </button>
-                <button class="btn-action-icon" title="Düzenle" onclick='openCardModal(${JSON.stringify(c)})'>
-                  <i class="fas fa-pen"></i>
-                </button>
-                <button class="btn-action-icon delete" title="Sil" onclick="deleteCard(${c.id})">
-                  <i class="fas fa-trash-alt"></i>
                 </button>
               </div>
             </div>
@@ -7625,11 +7623,17 @@
       }
     }
 
-    function deleteCard(id) {
+    function deleteCurrentCard() {
+      const id = document.getElementById('card-id').value;
+      if (id) deleteCard(id, () => closeModal('modal-card'));
+    }
+
+    function deleteCard(id, onDeleted = null) {
       showConfirm('Bu kart borcunu silmek istediğinize emin misiniz?', async () => {
         try {
           await api('/api/cards/' + id, { method: 'DELETE' });
           showToast('Kart borcu silindi.');
+          if (onDeleted) onDeleted();
           loadCards();
         } catch (err) {
           showToast(err.message, 'error');
