@@ -782,6 +782,7 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 10px;
       padding: 10px 12px;
       background: #f8fafc;
       border-radius: var(--radius-sm);
@@ -795,7 +796,10 @@
       display: flex;
       align-items: center;
       gap: 12px;
+      flex: 1;
+      min-width: 0;
     }
+    .upcoming-copy { min-width: 0; flex: 1; }
 
     .upcoming-icon {
       width: 34px;
@@ -808,11 +812,15 @@
     }
     .upcoming-icon.card-icon { background: var(--red-light); color: var(--red); }
     .upcoming-icon.payable-icon { background: var(--yellow-light); color: var(--yellow); }
+    .upcoming-icon.person-icon { background: #e0f2fe; color: #0369a1; }
 
     .upcoming-name {
       font-size: 14px;
       font-weight: 600;
       color: var(--text-dark);
+      min-width: 0;
+      overflow-wrap: anywhere;
+      line-height: 1.2;
     }
 
     .upcoming-date {
@@ -825,7 +833,13 @@
       font-weight: 700;
       color: var(--red);
       text-align: right;
+      flex: 0 0 auto;
+      max-width: 36%;
+      overflow-wrap: anywhere;
     }
+    .upcoming-amount strong { display: block; }
+    .upcoming-amount span { display: block; font-size: 9px; font-weight: 600; color: var(--text-muted); white-space: nowrap; }
+    .upcoming-amount-receivable { color: var(--green); }
 
     /* Kalan Taksitler Items */
     .installment-item-row {
@@ -2142,9 +2156,9 @@
       box-shadow: var(--shadow-sm);
     }
     .debt-person-summary {
-      display: flex;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
       align-items: center;
-      justify-content: space-between;
       gap: 10px;
       padding: 2px 2px 9px;
       margin-bottom: 8px;
@@ -2158,7 +2172,11 @@
       border-right: 0;
       cursor: pointer;
     }
+    .debt-person-summary > div:first-child { grid-column: 1; grid-row: 1; min-width: 0; }
+    .debt-person-summary > i { grid-column: 2; grid-row: 1; }
     .debt-person-totals {
+      grid-column: 1 / -1;
+      grid-row: 2;
       display: flex;
       flex-wrap: wrap;
       gap: 6px 12px;
@@ -2166,6 +2184,8 @@
       font-size: 10.5px;
     }
     .debt-person-totals strong { color: var(--text-dark); }
+    .debt-person-name { overflow-wrap: anywhere; white-space: normal; line-height: 1.2; }
+    .debt-person-summary[aria-expanded="true"] > i { transform: rotate(180deg); }
     .debt-person-entries { display: flex; flex-direction: column; gap: 7px; }
     .debt-person-entries[hidden] { display: none; }
 
@@ -2184,6 +2204,11 @@
     .debt-item-card:hover {
       box-shadow: var(--shadow-md);
     }
+    .debt-item-main { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; width: 100%; }
+    .debt-item-main-left { display: flex; align-items: flex-start; gap: 7px; min-width: 0; flex: 1 1 auto; }
+    .debt-item-copy { min-width: 0; flex: 1 1 auto; }
+    .debt-item-person-name { min-width: 0; flex: 0 1 auto; white-space: normal; overflow-wrap: anywhere; line-height: 1.2; }
+    .debt-item-main-amount { flex: 0 1 42%; min-width: 92px; max-width: 45%; overflow-wrap: anywhere; }
 
     .debt-person-avatar {
       width: 30px;
@@ -3697,12 +3722,20 @@
       .upcoming-item-row {
         padding: 8px 10px;
       }
+      .upcoming-left { gap: 7px; }
+      .upcoming-icon { width: 29px; height: 29px; flex: 0 0 29px; font-size: 12px; }
       .upcoming-name {
         font-size: 12px;
       }
       .upcoming-amount {
-        font-size: 12.5px;
+        font-size: 11.5px;
+        max-width: 40%;
       }
+      .upcoming-amount span { font-size: 8px; }
+      .debt-item-main { gap: 5px; }
+      .debt-item-main-left { gap: 5px; }
+      .debt-item-main-amount { min-width: 82px; max-width: 43%; flex-basis: 40%; font-size: 12px !important; }
+      .debt-item-person-name { font-size: 12px; }
       .installment-item-row {
         padding: 8px 10px;
       }
@@ -6871,22 +6904,58 @@
               <p>Önümüzdeki 7 gün içinde vadesi gelen ödemeniz yok.</p>
             </div>`;
         } else {
-          upcomingList.innerHTML = upcoming.map(item => {
+          const upcomingPeople = new Map();
+          const separateUpcoming = [];
+          upcoming.forEach(item => {
+            if (item.type === 'card') {
+              separateUpcoming.push(item);
+              return;
+            }
+            const key = String(item.title || '').trim().toLocaleLowerCase('tr-TR');
+            if (!upcomingPeople.has(key)) {
+              upcomingPeople.set(key, {
+                title: item.title,
+                due_date: item.due_date,
+                type: 'person',
+                receivable_amount: 0,
+                payable_amount: 0
+              });
+            }
+            const person = upcomingPeople.get(key);
+            if (new Date(item.due_date) < new Date(person.due_date)) person.due_date = item.due_date;
+            if (item.type === 'receivable') person.receivable_amount += Number(item.amount) || 0;
+            else person.payable_amount += Number(item.amount) || 0;
+          });
+          const upcomingRows = [...separateUpcoming, ...upcomingPeople.values()]
+            .sort((a, b) => new Date(a.due_date) - new Date(b.due_date));
+
+          upcomingList.innerHTML = upcomingRows.map(item => {
             const isCard = item.type === 'card';
-            const iconClass = isCard ? 'card-icon' : 'payable-icon';
-            const icon = isCard ? 'fa-credit-card' : 'fa-money-bill-wave';
+            const isPerson = item.type === 'person';
+            const hasReceivable = isPerson && item.receivable_amount > 0;
+            const hasPayable = isPerson && item.payable_amount > 0;
+            const net = isPerson ? item.receivable_amount - item.payable_amount : 0;
+            const iconClass = isCard ? 'card-icon' : isPerson ? 'person-icon' : 'payable-icon';
+            const icon = isCard ? 'fa-credit-card' : isPerson ? 'fa-user' : 'fa-money-bill-wave';
+            const personAmounts = isPerson
+              ? `<div class="upcoming-date">${hasReceivable ? `Alacak ${formatMoney(item.receivable_amount)}` : ''}${hasReceivable && hasPayable ? ' · ' : ''}${hasPayable ? `Verecek ${formatMoney(item.payable_amount)}` : ''}</div>`
+              : '';
+            const amountLabel = isPerson && hasReceivable && hasPayable ? (net > 0 ? 'Net alacak' : net < 0 ? 'Net verecek' : 'Net') : '';
+            const amountValue = isPerson && hasReceivable && hasPayable ? Math.abs(net) : isPerson ? (hasReceivable ? item.receivable_amount : item.payable_amount) : item.amount;
+            const amountClass = isPerson && (!hasPayable || (hasReceivable && net > 0)) ? 'upcoming-amount-receivable' : '';
             return `
               <li class="upcoming-item-row">
                 <div class="upcoming-left">
                   <div class="upcoming-icon ${iconClass}">
                     <i class="fas ${icon}"></i>
                   </div>
-                  <div>
+                  <div class="upcoming-copy">
                     <div class="upcoming-name">${escapeHtml(item.title)}</div>
-                    <div class="upcoming-date"><i class="far fa-calendar-alt"></i> ${formatDate(item.due_date)}</div>
+                    ${personAmounts || `<div class="upcoming-date"><i class="far fa-calendar-alt"></i> ${formatDate(item.due_date)}</div>`}
+                    ${isPerson ? `<div class="upcoming-date"><i class="far fa-calendar-alt"></i> En yakın vade: ${formatDate(item.due_date)}</div>` : ''}
                   </div>
                 </div>
-                <div class="upcoming-amount">${formatMoney(item.amount)}</div>
+                <div class="upcoming-amount ${amountClass}">${amountLabel ? `<span>${amountLabel}</span>` : ''}<strong>${formatMoney(amountValue)}</strong></div>
               </li>`;
           }).join('');
         }
@@ -8166,7 +8235,7 @@
               <div style="display:flex;align-items:center;gap:8px;min-width:0;">
                 <div class="debt-person-avatar ${isRecTab ? 'receivable' : 'payable'}">${escapeHtml((group.person_name || '?')[0].toUpperCase())}</div>
                 <div style="min-width:0;">
-                  <div style="font-size:13px;font-weight:750;color:var(--text-dark);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(group.person_name || 'İsimsiz kişi')}</div>
+                  <div class="debt-person-name" style="font-size:13px;font-weight:750;color:var(--text-dark);">${escapeHtml(group.person_name || 'İsimsiz kişi')}</div>
                   <div style="font-size:10px;color:var(--text-muted);">${group.items.length} ayrı ${isRecTab ? 'alacak' : 'borç'} kaydı</div>
                 </div>
               </div>
@@ -8218,12 +8287,12 @@
 
           return `
             <div class="debt-item-card" style="flex-direction:column;align-items:stretch;gap:7px;cursor:pointer;" title="Düzenlemek için tıklayın" onclick='openDebtModal(${JSON.stringify(item)})'>
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-                <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+              <div class="debt-item-main">
+                <div class="debt-item-main-left">
                   <div class="debt-person-avatar ${avatarClass}">${initial}</div>
-                  <div style="min-width:0;">
+                  <div class="debt-item-copy">
                     <div style="font-size:13px;font-weight:700;color:var(--text-dark);display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
-                      <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(item.person_name)}</span>
+                      <span class="debt-item-person-name">${escapeHtml(item.person_name)}</span>
                       ${isSettled ? settledBadge : (partialPaid > 0 ? partialBadge : pendingBadge)}
                       ${isInst ? instBadge : ''}
                     </div>
@@ -8236,7 +8305,7 @@
                   </div>
                 </div>
                 <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
-                  <div style="font-size:14.5px;font-weight:800;text-align:right;" class="${amountColorClass}">
+                  <div class="debt-item-main-amount ${amountColorClass}" style="font-size:14.5px;font-weight:800;text-align:right;">
                     ${isInst
                       ? `<div style="font-size:12.5px;font-weight:800;">${formatMoney(instAmt)}<span style="font-size:9.5px;font-weight:500;color:var(--text-muted)">/ay</span></div>
                          <div style="font-size:10px;color:var(--text-muted);">Toplam: ${formatMoney(item.amount)}</div>

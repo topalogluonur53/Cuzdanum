@@ -85,13 +85,30 @@ router.get('/', (req, res) => {
     `).all(userId, todayStr, thirtyDaysStr);
 
     const upcomingPayables = db.prepare(`
-      SELECT person_name as title, amount, due_date, 'payable' as type
+      SELECT person_name as title,
+        CASE WHEN is_installment = 1
+          THEN MAX(0, amount - COALESCE(installment_amount, 0) * COALESCE(paid_installments, 0))
+          ELSE MAX(0, amount - COALESCE((SELECT SUM(pp.amount) FROM payable_payments pp WHERE pp.payable_id = payables.id AND pp.user_id = payables.user_id), 0))
+        END as amount,
+        due_date, 'payable' as type
       FROM payables
       WHERE user_id = ? AND is_paid = 0 AND due_date BETWEEN ? AND ?
       ORDER BY due_date ASC
     `).all(userId, todayStr, thirtyDaysStr);
 
-    const upcomingPayments = [...upcomingCardPayments, ...upcomingPayables]
+    const upcomingReceivables = db.prepare(`
+      SELECT person_name as title,
+        CASE WHEN is_installment = 1
+          THEN MAX(0, amount - COALESCE(installment_amount, 0) * COALESCE(paid_installments, 0))
+          ELSE MAX(0, amount - COALESCE((SELECT SUM(rp.amount) FROM receivable_payments rp WHERE rp.receivable_id = receivables.id AND rp.user_id = receivables.user_id), 0))
+        END as amount,
+        due_date, 'receivable' as type
+      FROM receivables
+      WHERE user_id = ? AND is_received = 0 AND due_date BETWEEN ? AND ?
+      ORDER BY due_date ASC
+    `).all(userId, todayStr, thirtyDaysStr);
+
+    const upcomingPayments = [...upcomingCardPayments, ...upcomingPayables, ...upcomingReceivables]
       .sort((a, b) => new Date(a.due_date) - new Date(b.due_date));
 
     // Kalan taksitler
