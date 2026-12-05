@@ -116,6 +116,13 @@ function initializeDatabase() {
     )
   `);
 
+  // Track when a payable was fully settled.
+  try {
+    db.exec(`ALTER TABLE payables ADD COLUMN paid_at DATETIME`);
+  } catch (e) {
+    // Column already exists
+  }
+
   // --- Savings (Birikimler) ---
   db.exec(`
     CREATE TABLE IF NOT EXISTS savings (

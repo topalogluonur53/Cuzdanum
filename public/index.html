@@ -2134,6 +2134,32 @@
       gap: 8px;
     }
 
+    .payable-person-group {
+      background: #fff;
+      border: 1px solid rgba(0,0,0,0.07);
+      border-radius: 12px;
+      padding: 10px;
+      box-shadow: var(--shadow-sm);
+    }
+    .payable-person-summary {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 2px 2px 9px;
+      margin-bottom: 8px;
+      border-bottom: 1px solid #f1f3f5;
+    }
+    .payable-person-totals {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 12px;
+      color: var(--text-muted);
+      font-size: 10.5px;
+    }
+    .payable-person-totals strong { color: var(--text-dark); }
+    .payable-person-entries { display: flex; flex-direction: column; gap: 7px; }
+
     .debt-item-card {
       background: white;
       border-radius: 10px;
@@ -8081,7 +8107,44 @@
           return;
         }
 
-        container.innerHTML = items.map(item => {
+        const debtGroups = isRecTab
+          ? items.map(item => ({ person_name: item.person_name, items: [item] }))
+          : Array.from(items.reduce((groups, item) => {
+              const key = String(item.person_name || '').trim().toLocaleLowerCase('tr-TR');
+              if (!groups.has(key)) groups.set(key, { person_name: item.person_name, items: [] });
+              groups.get(key).items.push(item);
+              return groups;
+            }, new Map()).values());
+
+        if (!isRecTab) {
+          debtGroups.forEach(group => group.items.sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || ''))));
+          debtGroups.sort((a, b) => String(a.items[0]?.created_at || '').localeCompare(String(b.items[0]?.created_at || '')));
+        }
+
+        container.innerHTML = debtGroups.map(group => {
+          const groupTotal = group.items.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+          const groupPaid = group.items.reduce((sum, item) => {
+            if (item.is_paid) return sum + (Number(item.amount) || 0);
+            if (item.is_installment) return sum + Math.min(Number(item.amount) || 0, (Number(item.paid_installments) || 0) * (Number(item.installment_amount) || ((Number(item.amount) || 0) / (Number(item.total_installments) || 1))));
+            return sum;
+          }, 0);
+          const groupOutstanding = Math.max(0, groupTotal - groupPaid);
+          const groupHeader = isRecTab ? '' : `
+            <div class="payable-person-summary">
+              <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+                <div class="debt-person-avatar payable">${escapeHtml((group.person_name || '?')[0].toUpperCase())}</div>
+                <div style="min-width:0;">
+                  <div style="font-size:13px;font-weight:750;color:var(--text-dark);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(group.person_name || 'İsimsiz kişi')}</div>
+                  <div style="font-size:10px;color:var(--text-muted);">${group.items.length} ayrı borç kaydı</div>
+                </div>
+              </div>
+              <div class="payable-person-totals">
+                <span>Toplam <strong>${formatMoney(groupTotal)}</strong></span>
+                <span>Ödenen <strong style="color:var(--green);">${formatMoney(groupPaid)}</strong></span>
+                <span>Kalan <strong style="color:var(--red);">${formatMoney(groupOutstanding)}</strong></span>
+              </div>
+            </div>`;
+          return `${isRecTab ? '' : '<section class="payable-person-group">'}${groupHeader}<div class="${isRecTab ? '' : 'payable-person-entries'}">${group.items.map(item => {
           const isSettled = isRecTab ? !!item.is_received : !!item.is_paid;
           const initial = (item.person_name || '?')[0].toUpperCase();
           const avatarClass = isRecTab ? 'receivable' : 'payable';
@@ -8121,6 +8184,8 @@
                     <div style="font-size:10.5px;color:var(--text-muted);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
                       ${item.due_date ? `<i class="far fa-calendar-alt"></i> ${formatDate(item.due_date)}` : 'Vade belirtilmedi'}
                     </div>
+                    ${!isRecTab && item.created_at ? `<div style="font-size:9.5px;color:var(--text-muted);margin-top:1px;"><i class="far fa-clock"></i> Kayıt: ${formatDate(String(item.created_at).slice(0, 10))}</div>` : ''}
+                    ${!isRecTab && item.paid_at ? `<div style="font-size:9.5px;color:var(--green);margin-top:1px;"><i class="fas fa-check-circle"></i> Ödeme: ${formatDate(String(item.paid_at).slice(0, 10))}</div>` : ''}
                   </div>
                 </div>
                 <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
@@ -8160,6 +8225,7 @@
                   </button>
                 </div>` : ''}
             </div>`;
+          }).join('')}</div>${isRecTab ? '' : '</section>'}`;
         }).join('');
       } catch (err) {
         showToast('Kayıtlar yüklenemedi: ' + err.message, 'error');

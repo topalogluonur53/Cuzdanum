@@ -38,6 +38,10 @@ router.post('/', (req, res) => {
       instAmount
     );
 
+    if (is_paid) {
+      db.prepare('UPDATE payables SET paid_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?').run(result.lastInsertRowid, req.user.id);
+    }
+
     const payable = db.prepare('SELECT * FROM payables WHERE id = ?').get(result.lastInsertRowid);
     res.status(201).json(payable);
   } catch (err) {
@@ -73,6 +77,11 @@ router.put('/:id', (req, res) => {
       id, req.user.id
     );
 
+    if (is_paid !== undefined) {
+      db.prepare(`UPDATE payables SET paid_at = CASE WHEN ? THEN COALESCE(paid_at, CURRENT_TIMESTAMP) ELSE NULL END WHERE id = ? AND user_id = ?`)
+        .run(is_paid ? 1 : 0, id, req.user.id);
+    }
+
     const updated = db.prepare('SELECT * FROM payables WHERE id = ?').get(id);
     res.json(updated);
   } catch (err) {
@@ -105,7 +114,7 @@ router.put('/:id/pay', (req, res) => {
       return res.status(404).json({ error: 'Verecek bulunamadı' });
     }
 
-    db.prepare('UPDATE payables SET is_paid = 1 WHERE id = ? AND user_id = ?').run(id, req.user.id);
+    db.prepare('UPDATE payables SET is_paid = 1, paid_at = COALESCE(paid_at, CURRENT_TIMESTAMP) WHERE id = ? AND user_id = ?').run(id, req.user.id);
 
     const updated = db.prepare('SELECT * FROM payables WHERE id = ?').get(id);
     res.json(updated);
@@ -134,8 +143,8 @@ router.put('/:id/pay-installment', (req, res) => {
     const newPaid = item.paid_installments + 1;
     const isComplete = newPaid >= item.total_installments ? 1 : 0;
 
-    db.prepare('UPDATE payables SET paid_installments = ?, is_paid = ? WHERE id = ? AND user_id = ?')
-      .run(newPaid, isComplete, id, req.user.id);
+    db.prepare('UPDATE payables SET paid_installments = ?, is_paid = ?, paid_at = CASE WHEN ? THEN COALESCE(paid_at, CURRENT_TIMESTAMP) ELSE NULL END WHERE id = ? AND user_id = ?')
+      .run(newPaid, isComplete, isComplete, id, req.user.id);
 
     const updated = db.prepare('SELECT * FROM payables WHERE id = ?').get(id);
     res.json(updated);
@@ -164,7 +173,7 @@ router.put('/:id/unpay-installment', (req, res) => {
     const newPaid = Math.max(0, item.paid_installments - 1);
     const isComplete = 0;
 
-    db.prepare('UPDATE payables SET paid_installments = ?, is_paid = ? WHERE id = ? AND user_id = ?')
+    db.prepare('UPDATE payables SET paid_installments = ?, is_paid = ?, paid_at = NULL WHERE id = ? AND user_id = ?')
       .run(newPaid, isComplete, id, req.user.id);
 
     const updated = db.prepare('SELECT * FROM payables WHERE id = ?').get(id);
