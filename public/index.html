@@ -2134,14 +2134,14 @@
       gap: 8px;
     }
 
-    .payable-person-group {
+    .debt-person-group {
       background: #fff;
       border: 1px solid rgba(0,0,0,0.07);
       border-radius: 12px;
       padding: 10px;
       box-shadow: var(--shadow-sm);
     }
-    .payable-person-summary {
+    .debt-person-summary {
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -2149,16 +2149,25 @@
       padding: 2px 2px 9px;
       margin-bottom: 8px;
       border-bottom: 1px solid #f1f3f5;
+      width: 100%;
+      color: inherit;
+      text-align: left;
+      background: transparent;
+      border-top: 0;
+      border-left: 0;
+      border-right: 0;
+      cursor: pointer;
     }
-    .payable-person-totals {
+    .debt-person-totals {
       display: flex;
       flex-wrap: wrap;
       gap: 6px 12px;
       color: var(--text-muted);
       font-size: 10.5px;
     }
-    .payable-person-totals strong { color: var(--text-dark); }
-    .payable-person-entries { display: flex; flex-direction: column; gap: 7px; }
+    .debt-person-totals strong { color: var(--text-dark); }
+    .debt-person-entries { display: flex; flex-direction: column; gap: 7px; }
+    .debt-person-entries[hidden] { display: none; }
 
     .debt-item-card {
       background: white;
@@ -5603,6 +5612,33 @@
     </div>
   </div>
 
+  <div class="modal-overlay hidden" id="modal-partial-payment">
+    <div class="modal" style="max-width:400px;">
+      <div class="modal-header">
+        <div>
+          <h3 class="modal-title" id="partial-payment-title" style="margin:0;font-size:15px;">Kısmi Ödeme Kaydet</h3>
+          <span id="partial-payment-person" style="font-size:11px;color:var(--text-muted);"></span>
+        </div>
+        <button class="modal-close-btn" type="button" onclick="closeModal('modal-partial-payment')"><i class="fas fa-times"></i></button>
+      </div>
+      <form class="modal-form" style="padding:14px 16px 0;" onsubmit="savePartialDebtPayment(event)">
+        <input type="hidden" id="partial-payment-payable-id">
+        <input type="hidden" id="partial-payment-kind" value="payables">
+        <div style="padding:10px 12px;margin-bottom:12px;border-radius:9px;background:#fff1f2;color:#9f1239;font-size:12px;">
+          Kalan borç: <strong id="partial-payment-remaining"></strong>
+        </div>
+        <label class="modern-field-label" for="partial-payment-amount">ÖDENEN TUTAR</label>
+        <input type="text" inputmode="decimal" id="partial-payment-amount" class="modern-field-input money-input" placeholder="0,00" required oninput="formatMoneyInput(this)" onblur="normalizeMoneyInput(this)">
+        <label class="modern-field-label" for="partial-payment-date" style="display:block;margin-top:12px;">ÖDEME TARİHİ</label>
+        <input type="date" id="partial-payment-date" class="modern-field-input" required>
+        <div class="modal-actions-modern">
+          <button type="button" class="btn-modern-cancel" onclick="closeModal('modal-partial-payment')">Vazgeç</button>
+          <button type="submit" class="btn-modern-save" style="background:linear-gradient(135deg,#e11d48,#f43f5e);"><i class="fas fa-check"></i> Ödemeyi Kaydet</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Birikim Modal (Mobile-App Style) -->
   <div class="modal-overlay hidden" id="modal-saving">
     <div class="modal" style="max-width: 440px; border-radius: 16px;">
@@ -8061,7 +8097,7 @@
               const remaining = (r.total_installments || 1) - (r.paid_installments || 0);
               return sum + ((r.installment_amount || 0) * remaining);
             }
-            return sum + (Number(r.amount) || 0);
+            return sum + Math.max(0, (Number(r.amount) || 0) - (Number(r.partial_received) || 0));
           }, 0);
 
         const totalPayable = (payables || [])
@@ -8071,7 +8107,7 @@
               const remaining = (p.total_installments || 1) - (p.paid_installments || 0);
               return sum + ((p.installment_amount || 0) * remaining);
             }
-            return sum + (Number(p.amount) || 0);
+            return sum + Math.max(0, (Number(p.amount) || 0) - (Number(p.partial_paid) || 0));
           }, 0);
 
         const getActiveMonthlyInstallments = items => items
@@ -8107,67 +8143,78 @@
           return;
         }
 
-        const debtGroups = isRecTab
-          ? items.map(item => ({ person_name: item.person_name, items: [item] }))
-          : Array.from(items.reduce((groups, item) => {
+        const debtGroups = Array.from(items.reduce((groups, item) => {
               const key = String(item.person_name || '').trim().toLocaleLowerCase('tr-TR');
               if (!groups.has(key)) groups.set(key, { person_name: item.person_name, items: [] });
               groups.get(key).items.push(item);
               return groups;
             }, new Map()).values());
 
-        if (!isRecTab) {
-          debtGroups.forEach(group => group.items.sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || ''))));
-          debtGroups.sort((a, b) => String(a.items[0]?.created_at || '').localeCompare(String(b.items[0]?.created_at || '')));
-        }
+        debtGroups.forEach(group => group.items.sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || ''))));
+        debtGroups.sort((a, b) => String(a.items[0]?.created_at || '').localeCompare(String(b.items[0]?.created_at || '')));
 
-        container.innerHTML = debtGroups.map(group => {
+        container.innerHTML = debtGroups.map((group, groupIndex) => {
           const groupTotal = group.items.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
           const groupPaid = group.items.reduce((sum, item) => {
-            if (item.is_paid) return sum + (Number(item.amount) || 0);
+            if (isRecTab ? item.is_received : item.is_paid) return sum + (Number(item.amount) || 0);
             if (item.is_installment) return sum + Math.min(Number(item.amount) || 0, (Number(item.paid_installments) || 0) * (Number(item.installment_amount) || ((Number(item.amount) || 0) / (Number(item.total_installments) || 1))));
-            return sum;
+            return sum + Math.min(Number(item.amount) || 0, Number(isRecTab ? item.partial_received : item.partial_paid) || 0);
           }, 0);
           const groupOutstanding = Math.max(0, groupTotal - groupPaid);
-          const groupHeader = isRecTab ? '' : `
-            <div class="payable-person-summary">
+          const groupHeader = `
+            <button type="button" class="debt-person-summary" aria-expanded="false" aria-controls="debt-person-group-${groupIndex}" onclick="togglePayableGroup(this)">
               <div style="display:flex;align-items:center;gap:8px;min-width:0;">
-                <div class="debt-person-avatar payable">${escapeHtml((group.person_name || '?')[0].toUpperCase())}</div>
+                <div class="debt-person-avatar ${isRecTab ? 'receivable' : 'payable'}">${escapeHtml((group.person_name || '?')[0].toUpperCase())}</div>
                 <div style="min-width:0;">
                   <div style="font-size:13px;font-weight:750;color:var(--text-dark);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(group.person_name || 'İsimsiz kişi')}</div>
-                  <div style="font-size:10px;color:var(--text-muted);">${group.items.length} ayrı borç kaydı</div>
+                  <div style="font-size:10px;color:var(--text-muted);">${group.items.length} ayrı ${isRecTab ? 'alacak' : 'borç'} kaydı</div>
                 </div>
               </div>
-              <div class="payable-person-totals">
+              <div class="debt-person-totals">
                 <span>Toplam <strong>${formatMoney(groupTotal)}</strong></span>
-                <span>Ödenen <strong style="color:var(--green);">${formatMoney(groupPaid)}</strong></span>
+                <span>${isRecTab ? 'Tahsil edilen' : 'Ödenen'} <strong style="color:var(--green);">${formatMoney(groupPaid)}</strong></span>
                 <span>Kalan <strong style="color:var(--red);">${formatMoney(groupOutstanding)}</strong></span>
               </div>
-            </div>`;
-          return `${isRecTab ? '' : '<section class="payable-person-group">'}${groupHeader}<div class="${isRecTab ? '' : 'payable-person-entries'}">${group.items.map(item => {
+              <i class="fas fa-chevron-down" aria-hidden="true" style="color:var(--text-muted);font-size:11px;flex-shrink:0;"></i>
+            </button>`;
+          return `<section class="debt-person-group">${groupHeader}<div id="debt-person-group-${groupIndex}" hidden class="debt-person-entries">${group.items.map(item => {
           const isSettled = isRecTab ? !!item.is_received : !!item.is_paid;
           const initial = (item.person_name || '?')[0].toUpperCase();
           const avatarClass = isRecTab ? 'receivable' : 'payable';
           const amountColorClass = isRecTab ? 'text-green' : 'text-red';
           const isInst = !!item.is_installment;
+          const totalDebtAmt = Number(item.amount) || 0;
+          const partialPaid = !isInst ? Math.min(totalDebtAmt, Number(isRecTab ? item.partial_received : item.partial_paid) || 0) : 0;
+          const paidAmount = isSettled ? totalDebtAmt : isInst
+            ? Math.min(totalDebtAmt, (Number(item.paid_installments) || 0) * (Number(item.installment_amount) || (totalDebtAmt / (Number(item.total_installments) || 1))))
+            : partialPaid;
 
           const paidInst = item.paid_installments || 0;
           const totalInst = item.total_installments || 1;
           const pct = Math.min(100, Math.round((paidInst / totalInst) * 100));
           const remaining = totalInst - paidInst;
           const instAmt = item.installment_amount || 0;
-          const totalDebtAmt = Number(item.amount) || 0;
           const remainingDebtAmt = isSettled ? 0 : (
             isInst
               ? Math.max(0, totalDebtAmt ? (totalDebtAmt - (paidInst * (instAmt || (totalDebtAmt / totalInst)))) : (remaining * instAmt))
-              : totalDebtAmt
+              : Math.max(0, totalDebtAmt - partialPaid)
           );
           const debtEndDate = isInst ? calcInstallmentEndDate(item.due_date, totalInst, paidInst) : null;
           const debtTargetMonth = isInst ? getInstallmentTargetMonthName(item.due_date, paidInst) : '';
 
           const settledBadge = `<span class="category-badge badge-saglik" style="font-size:9.5px;padding:1.5px 6px;"><i class="fas fa-check"></i> ${isRecTab ? 'Tahsil Edildi' : 'Ödendi'}</span>`;
           const instBadge = `<span class="category-badge badge-teknoloji" style="font-size:9.5px;padding:1.5px 6px;"><i class="fas fa-credit-card"></i> Taksitli</span>`;
+          const partialBadge = `<span class="category-badge badge-diger" style="font-size:9.5px;padding:1.5px 6px;background:#fff7ed;color:#c2410c;"><i class="fas fa-coins"></i> Kısmi ${isRecTab ? 'tahsil edildi' : 'ödendi'}</span>`;
           const pendingBadge = '<span class="category-badge badge-diger" style="font-size:9.5px;padding:1.5px 6px;">Bekliyor</span>';
+          const paymentHistory = !isInst && (item.payments || []).length ? `
+            <div style="background:#f8fafc;border-radius:7px;padding:7px 9px;">
+              <div style="font-size:10px;font-weight:700;color:var(--text-muted);margin-bottom:4px;">${isRecTab ? 'Tahsilat geçmişi' : 'Ödeme geçmişi'}</div>
+              ${(item.payments || []).map(payment => `
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:10.5px;padding:3px 0;">
+                  <span><strong style="color:var(--green);">${formatMoney(payment.amount)}</strong> · ${formatDate(String(isRecTab ? payment.received_at : payment.paid_at).slice(0, 10))}</span>
+                  <button type="button" class="btn-unpay-installment" style="font-size:9px;padding:2px 6px;" onclick="event.stopPropagation(); undoDebtPaymentRecord(${item.id},${payment.id},${isRecTab})">Geri al</button>
+                </div>`).join('')}
+            </div>` : '';
 
           return `
             <div class="debt-item-card" style="flex-direction:column;align-items:stretch;gap:7px;cursor:pointer;" title="Düzenlemek için tıklayın" onclick='openDebtModal(${JSON.stringify(item)})'>
@@ -8177,15 +8224,15 @@
                   <div style="min-width:0;">
                     <div style="font-size:13px;font-weight:700;color:var(--text-dark);display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
                       <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(item.person_name)}</span>
-                      ${isSettled ? settledBadge : pendingBadge}
+                      ${isSettled ? settledBadge : (partialPaid > 0 ? partialBadge : pendingBadge)}
                       ${isInst ? instBadge : ''}
                     </div>
                     ${item.description ? `<div title="${escapeHtml(item.description)}" style="font-size:10.5px;color:var(--text-muted);margin-top:2px;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;">${escapeHtml(item.description)}</div>` : ''}
                     <div style="font-size:10.5px;color:var(--text-muted);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
                       ${item.due_date ? `<i class="far fa-calendar-alt"></i> ${formatDate(item.due_date)}` : 'Vade belirtilmedi'}
                     </div>
-                    ${!isRecTab && item.created_at ? `<div style="font-size:9.5px;color:var(--text-muted);margin-top:1px;"><i class="far fa-clock"></i> Kayıt: ${formatDate(String(item.created_at).slice(0, 10))}</div>` : ''}
-                    ${!isRecTab && item.paid_at ? `<div style="font-size:9.5px;color:var(--green);margin-top:1px;"><i class="fas fa-check-circle"></i> Ödeme: ${formatDate(String(item.paid_at).slice(0, 10))}</div>` : ''}
+                    ${item.created_at ? `<div style="font-size:9.5px;color:var(--text-muted);margin-top:1px;"><i class="far fa-clock"></i> Kayıt: ${formatDate(String(item.created_at).slice(0, 10))}</div>` : ''}
+                    ${(isRecTab ? item.received_at : item.paid_at) ? `<div style="font-size:9.5px;color:var(--green);margin-top:1px;"><i class="fas fa-check-circle"></i> ${isRecTab ? 'Tahsilat' : 'Ödeme'}: ${formatDate(String(isRecTab ? item.received_at : item.paid_at).slice(0, 10))}</div>` : ''}
                   </div>
                 </div>
                 <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
@@ -8194,11 +8241,15 @@
                       ? `<div style="font-size:12.5px;font-weight:800;">${formatMoney(instAmt)}<span style="font-size:9.5px;font-weight:500;color:var(--text-muted)">/ay</span></div>
                          <div style="font-size:10px;color:var(--text-muted);">Toplam: ${formatMoney(item.amount)}</div>
                          <div style="font-size:10px;color:var(--text-muted);margin-top:1px;">Kalan: <strong style="color:${isSettled ? 'var(--green)' : 'inherit'};">${formatMoney(remainingDebtAmt)}</strong></div>`
-                      : `${isRecTab ? '+' : '-'}${formatMoney(item.amount)}`
+                      : `<div style="font-size:12px;font-weight:800;">Toplam: ${formatMoney(item.amount)}</div>
+                         <div style="font-size:10px;color:var(--green);margin-top:1px;">${isRecTab ? 'Tahsil edilen' : 'Ödenen'}: ${formatMoney(paidAmount)}</div>
+                         <div style="font-size:10px;color:var(--red);margin-top:1px;">Kalan: ${formatMoney(remainingDebtAmt)}</div>`
                     }
                   </div>
                 </div>
               </div>
+
+              ${paymentHistory}
 
               ${isInst && !isSettled ? `
                 <div style="background:#f8fafc;border-radius:6px;padding:6px 10px;">
@@ -8219,17 +8270,66 @@
                 </div>` : ''}
 
               ${!isInst && !isSettled ? `
-                <div style="display:flex;justify-content:flex-end;">
+                <div style="display:flex;justify-content:flex-end;gap:6px;">
+                  <button type="button" class="btn-pay-installment" style="font-size:10px;padding:3px 9px;background:${isRecTab ? '#ecfdf5' : '#fff7ed'};color:${isRecTab ? '#047857' : '#c2410c'};border:1px solid ${isRecTab ? '#a7f3d0' : '#fed7aa'};" onclick="event.stopPropagation(); openPartialDebtPaymentModal(${item.id},${remainingDebtAmt},'${encodeURIComponent(item.person_name || '')}',${isRecTab})">${isRecTab ? 'Kısmi Tahsil Et' : 'Kısmi Öde'}</button>
                   <button class="btn-pay-installment" style="font-size:11px;padding:3px 10px;background:${isRecTab ? 'var(--green)' : 'var(--accent)'};" onclick="event.stopPropagation(); settleDebt(${item.id},'${isRecTab ? 'receivable' : 'payable'}')">
                     ${isRecTab ? '<i class="fas fa-check"></i> Tahsil Et' : '<i class="fas fa-check"></i> Öde'}
                   </button>
                 </div>` : ''}
             </div>`;
-          }).join('')}</div>${isRecTab ? '' : '</section>'}`;
+          }).join('')}</div></section>`;
         }).join('');
       } catch (err) {
         showToast('Kayıtlar yüklenemedi: ' + err.message, 'error');
       }
+    }
+
+    function togglePayableGroup(button) {
+      const isExpanded = button.getAttribute('aria-expanded') === 'true';
+      button.setAttribute('aria-expanded', String(!isExpanded));
+      const entries = document.getElementById(button.getAttribute('aria-controls'));
+      if (entries) entries.hidden = isExpanded;
+    }
+
+    function openPartialDebtPaymentModal(id, remaining, personName, isReceivable) {
+      document.getElementById('partial-payment-payable-id').value = id;
+      document.getElementById('partial-payment-person').textContent = decodeURIComponent(personName);
+      document.getElementById('partial-payment-remaining').textContent = formatMoney(remaining);
+      document.getElementById('partial-payment-kind').value = isReceivable ? 'receivables' : 'payables';
+      document.getElementById('partial-payment-title').textContent = isReceivable ? 'Kısmi Tahsilat Kaydet' : 'Kısmi Ödeme Kaydet';
+      document.getElementById('partial-payment-amount').value = '';
+      const today = new Date();
+      document.getElementById('partial-payment-date').value = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+      openModal('modal-partial-payment');
+    }
+
+    async function savePartialDebtPayment(event) {
+      event.preventDefault();
+      const id = document.getElementById('partial-payment-payable-id').value;
+      const kind = document.getElementById('partial-payment-kind').value;
+      const amount = parseMoneyInput(document.getElementById('partial-payment-amount').value);
+      const paid_at = document.getElementById('partial-payment-date').value;
+      try {
+        await api(`/api/${kind}/${id}/payments`, { method: 'POST', body: JSON.stringify({ amount, paid_at }) });
+        closeModal('modal-partial-payment');
+        showToast(kind === 'receivables' ? 'Kısmi tahsilat kaydedildi.' : 'Kısmi ödeme kaydedildi.');
+        loadDebts();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    function undoDebtPaymentRecord(id, paymentId, isReceivable) {
+      const kind = isReceivable ? 'receivables' : 'payables';
+      showConfirm(isReceivable ? 'Bu tahsilat kaydını geri almak istediğinize emin misiniz?' : 'Bu ödeme kaydını geri almak istediğinize emin misiniz?', async () => {
+        try {
+          await api(`/api/${kind}/${id}/payments/${paymentId}`, { method: 'DELETE' });
+          showToast(isReceivable ? 'Tahsilat kaydı geri alındı.' : 'Ödeme kaydı geri alındı.');
+          loadDebts();
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      });
     }
 
     async function payDebtInstallment(id, type) {
@@ -8280,10 +8380,7 @@
         if (isInstallment) {
           await api(`${endpoint}${id}/unpay-installment`, { method: 'PUT' });
         } else {
-          await api(endpoint + id, {
-            method: 'PUT',
-            body: JSON.stringify(isReceivable ? { is_received: 0 } : { is_paid: 0 })
-          });
+          await api(`${endpoint}${id}/${isReceivable ? 'unreceive' : 'unpay'}`, { method: 'PUT' });
         }
         showToast(isReceivable ? 'Tahsilat geri alındı.' : 'Ödeme geri alındı.');
         closeModal('modal-debt');

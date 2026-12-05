@@ -97,6 +97,25 @@ function initializeDatabase() {
     )
   `);
 
+  try {
+    db.exec(`ALTER TABLE receivables ADD COLUMN received_at DATETIME`);
+  } catch (e) {
+    // Column already exists
+  }
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS receivable_payments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      receivable_id INTEGER NOT NULL,
+      amount REAL NOT NULL,
+      received_at TEXT NOT NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY (receivable_id) REFERENCES receivables(id) ON DELETE CASCADE
+    )
+  `);
+
   // --- Payables (Verecekler) ---
   db.exec(`
     CREATE TABLE IF NOT EXISTS payables (
@@ -122,6 +141,19 @@ function initializeDatabase() {
   } catch (e) {
     // Column already exists
   }
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS payable_payments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      payable_id INTEGER NOT NULL,
+      amount REAL NOT NULL,
+      paid_at TEXT NOT NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY (payable_id) REFERENCES payables(id) ON DELETE CASCADE
+    )
+  `);
 
   // --- Savings (Birikimler) ---
   db.exec(`
